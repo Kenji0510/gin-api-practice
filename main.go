@@ -1,16 +1,28 @@
 package main
 
 import (
+	"context"
+	"log"
 	"net/http"
 
+	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/gin-gonic/gin"
+	"github.com/guregu/dynamo/v2"
+	"github.com/joho/godotenv"
 )
 
+// type Item struct {
+// 	ID     string  `json:"id"`
+// 	UserID string  `json:"user_id"`
+// 	Title  string  `json:"title"`
+// 	Price  float64 `json:"price"`
+// }
+
 type Item struct {
-	ID     string  `json:"id"`
-	UserID string  `json:"user_id"`
-	Title  string  `json:"title"`
-	Price  float64 `json:"price"`
+	ID     string  `dynamo:"id,range" json:"id"`
+	UserID string  `dynamo:"user_id,hash" json:"user_id"`
+	Title  string  `dynamo:"title" json:"title"`
+	Price  float64 `dynamo:"price" json:"price"`
 }
 
 var items = []Item{
@@ -19,10 +31,13 @@ var items = []Item{
 	{ID: "3", UserID: "user003", Title: "suika", Price: 120},
 }
 
+var db *dynamo.DB
+
 func setupRouter() *gin.Engine {
 	r := gin.Default()
 	api := r.Group("/api")
 	{
+		api.GET("/test-connect-db", testConnection)
 		api.GET("/items", getItems)
 		api.GET("/item/:id", getItemByID)
 		api.POST("/items", createItem)
@@ -34,8 +49,43 @@ func setupRouter() *gin.Engine {
 }
 
 func main() {
+	err := godotenv.Load()
+	if err != nil {
+		log.Println(err)
+		return
+	}
+
+	ctx := context.Background()
+	cfg, err := config.LoadDefaultConfig(ctx)
+	if err != nil {
+		log.Fatalf("unable to load SDK config, %v", err)
+	}
+
+	db = dynamo.New(cfg)
+
 	r := setupRouter()
 	r.Run(":9090")
+}
+
+func testConnection(c *gin.Context) {
+	table := db.Table("test-20251218")
+
+	testUser := Item{
+		UserID: "user004",
+		ID:     "4",
+		Title:  "aws",
+		Price:  9000,
+	}
+
+	if err := table.Put(testUser).Run(c.Request.Context()); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"status": "The opetation is successed!",
+		"data":   testUser,
+	})
 }
 
 func getItems(c *gin.Context) {
